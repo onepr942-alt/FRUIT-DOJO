@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fruit Dojo - Slicing Game</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            overflow: hidden;
+            font-family: Arial, sans-serif;
+            background: linear-gradient(to bottom, #111827, #1f2937, #000000);
+        }
+
+        #gameCanvas {
+            display: block;
+            cursor: none;
+            touch-action: none;
+        }
+
+        .ui-panel {
+            position: absolute;
+            color: white;
+            font-weight: bold;
+            z-index: 10;
+            background: rgba(255, 255, 255, 0.1);
+            padding: 12px 16px;
+            border-radius: 8px;
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
+        #scorePanel {
+            top: 16px;
+            left: 16px;
+            font-size: 24px;
+        }
+
+        #levelText {
+            font-size: 14px;
+            color: #fbbf24;
+            margin-top: 4px;
+        }
+
+        #livesPanel {
+            top: 16px;
+            right: 16px;
+            font-size: 24px;
+        }
+
+        #comboPanel {
+            position: absolute;
+            top: 120px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 10;
+            font-size: 48px;
+            font-weight: bold;
+            text-shadow: 2px 2px 8px rgba(0,0,0,0.5);
+            display: none;
+            animation: bounce 0.5s ease-in-out;
+        }
+
+        @keyframes bounce {
+            0%, 100% { transform: translateX(-50%) translateY(0); }
+            50% { transform: translateX(-50%) translateY(-10px); }
+        }
+
+        #gameOverPanel {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(31, 41, 55, 0.95);
+            padding: 40px;
+            border-radius: 16px;
+            text-align: center;
+            z-index: 20;
+            display: none;
+            border: 2px solid #4b5563;
+        }
+
+        #gameOverTitle {
+            color: #ef4444;
+            font-size: 36px;
+            font-weight: bold;
+            margin-bottom: 16px;
+        }
+
+        #finalScore {
+            color: white;
+            font-size: 24px;
+            margin-bottom: 24px;
+        }
+
+        #restartBtn {
+            background: linear-gradient(to right, #dc2626, #ea580c);
+            color: white;
+            padding: 12px 32px;
+            border: none;
+            border-radius: 24px;
+            font-size: 20px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        #restartBtn:hover {
+            background: linear-gradient(to right, #b91c1c, #c2410c);
+            transform: scale(1.05);
+        }
+
+        #instructions {
+            position: absolute;
+            bottom: 16px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: white;
+            font-size: 12px;
+            background: rgba(255, 255, 255, 0.1);
+            padding: 8px 16px;
+            border-radius: 8px;
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            text-align: center;
+            z-index: 10;
+        }
+
+        .highlight {
+            color: #fbbf24;
+        }
+
+        @media (min-width: 640px) {
+            #instructions {
+                font-size: 14px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <canvas id="gameCanvas"></canvas>
+    
+    <div id="scorePanel" class="ui-panel">
+        <div>Score: <span id="scoreValue">0</span></div>
+        <div id="levelText">Level: <span id="levelValue">1</span></div>
+    </div>
+    
+    <div id="livesPanel" class="ui-panel">
+        Lives: <span id="livesValue">❤️ ❤️ ❤️</span>
+    </div>
+    
+    <div id="comboPanel"></div>
+    
+    <div id="gameOverPanel">
+        <div id="gameOverTitle">Game Over!</div>
+        <div id="finalScore">Final Score: <span id="finalScoreValue">0</span></div>
+        <button id="restartBtn">Play Again</button>
+    </div>
+    
+    <div id="instructions">
+        Swipe to slice fruits! Avoid bombs 💣<br>
+        <span class="highlight">1 Cut=10pts | 2=20pts | 3=30pts | 4+=100pts!</span>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        // Set canvas size
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+        
+        window.addEventListener('resize', () => {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        });
+
+        // Game state
+        let score = 0;
+        let lives = 3;
+        let level = 1;
+        let combo = 0;
+        let comboTimer = null;
+        let gameOver = false;
+        let isSlicing = false;
+        
+        let fruits = [];
+        let particles = [];
+        let sliceTrail = [];
+        let mousePos = { x: 0, y: 0 };
+        let lastMousePos = { x: 0, y: 0 };
+
+        // Fruit types
+        const fruitTypes = [
+            { emoji: '🍎', color: '#ff4444' },
+            { emoji: '🍊', color: '#ff8844' },
+            { emoji: '🍋', color: '#ffdd44' },
+            { emoji: '🍉', color: '#ff4488' },
+            { emoji: '🍌', color: '#ffee44' },
+            { emoji: '🍇', color: '#8844ff' },
+            { emoji: '🍓', color: '#ff2244' }
+        ];
+        
+        const bombType = { emoji: '💣', color: '#333333' };
+
+        // Update UI
+        function updateUI() {
+            document.getElementById('scoreValue').textContent = score;
+            document.getElementById('levelValue').textContent = level;
+            
+            const heartsArray = Array(lives).fill('❤️');
+            document.getElementById('livesValue').textContent = heartsArray.join(' ');
+        }
+
+        function showCombo(comboCount) {
+            const comboPanel = document.getElementById('comboPanel');
+            let text = '';
+            let color = '';
+            
+            if (comboCount === 1) {
+                text = '10 Points!';
+                color = '#fbbf24';
+            } else if (comboCount === 2) {
+                text = '20 Points! DOUBLE!';
+                color = '#fb923c';
+            } else if (comboCount === 3) {
+                text = '30 Points! TRIPLE!';
+                color = '#ef4444';
+            } else {
+                text = '100 Points! COMBO!!!';
+                color = '#a855f7';
+            }
+            
+            comboPanel.textContent = text;
+            comboPanel.style.color = color;
+            comboPanel.style.display = 'block';
+            
+            setTimeout(() => {
+                comboPanel.style.display = 'none';
+            }, 800);
+        }
+
+        function showGameOver() {
+            gameOver = true;
+            document.getElementById('finalScoreValue').textContent = score;
+            document.getElementById('gameOverPanel').style.display = 'block';
+        }
+
+        function resetGame() {
+            score = 0;
+            lives = 3;
+            level = 1;
+            combo = 0;
+            gameOver = false;
+            fruits = [];
+            particles = [];
+            sliceTrail = [];
+            
+            if (comboTimer) clearTimeout(comboTimer);
+            
+            document.getElementById('gameOverPanel').style.display = 'none';
+            updateUI();
+        }
+
+        // Spawn fruits
+        function spawnFruits() {
+            if (gameOver) return;
+            
+            level = Math.floor(score / 100) + 1;
+            let fruitCount = Math.min(1 + Math.floor(level / 2), 6);
+            
+            for (let i = 0; i < fruitCount; i++) {
+                const isBomb = level > 2 && Math.random() < 0.15;
+                const fruitType = isBomb ? bombType : fruitTypes[Math.floor(Math.random() * fruitTypes.length)];
+                
+                fruits.push({
+                    x: Math.random() * canvas.width,
+                    y: canvas.height,
+                    velocityX: (Math.random() - 0.5) * 1.5,
+                    velocityY: -(Math.random() * 3 + 8),
+                    rotation: Math.random() * Math.PI * 2,
+                    rotationSpeed: (Math.random() - 0.5) * 0.1,
+                    size: 70,
+                    type: fruitType,
+                    sliced: false,
+                    reachedTop: false
+                });
+            }
+        }
+
+        // Start spawning
+        let spawnInterval = setInterval(() => {
+            if (!gameOver) {
+                const interval = Math.max(800, 1500 - (level * 50));
+                clearInterval(spawnInterval);
+                spawnInterval = setInterval(spawnFruits, interval);
+                spawnFruits();
+            }
+        }, 1500);
+
+        // Create particles
+        function createParticles(fruit) {
+            for (let i = 0; i < 15; i++) {
+                particles.push({
+                    x: fruit.x,
+                    y: fruit.y,
+                    velocityX: (Math.random() - 0.5) * 10,
+                    velocityY: (Math.random() - 0.5) * 10,
+                    color: fruit.type.color,
+                    life: 60,
+                    size: Math.random() * 8 + 4
+                });
+            }
+        }
+
+        // Check if mouse/touch is slicing fruit
+        function checkSlice(fruit) {
+            const dx = mousePos.x - fruit.x;
+            const dy = mousePos.y - fruit.y;
+            const distance = Math.sqrt(dx * dx + dy * dy);
+            return distance < fruit.size / 2;
+        }
+
+        // Handle combo
+        function handleCombo() {
+            combo++;
+            
+            if (comboTimer) clearTimeout(comboTimer);
+            
+            let points = 0;
+            if (combo === 1) points = 10;
+            else if (combo === 2) points = 20;
+            else if (combo === 3) points = 30;
+            else if (combo >= 4) points = 100;
+            
+            score += points;
+            showCombo(combo);
+            updateUI();
+            
+            comboTimer = setTimeout(() => {
+                combo = 0;
+            }, 1000);
+        }
+
+        // Mouse/Touch events
+        function handleMove(e) {
+            const rect = canvas.getBoundingClientRect();
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            
+            lastMousePos = { ...mousePos };
+            mousePos = {
+                x: clientX - rect.left,
+                y: clientY - rect.top
+            };
+            
+            if (isSlicing) {
+                sliceTrail.push({
+                    x: mousePos.x,
+                    y: mousePos.y,
+                    life: 20
+                });
+                if (sliceTrail.length > 15) {
+                    sliceTrail.shift();
+                }
+            }
+        }
+
+        function handleStart() {
+            isSlicing = true;
+        }
+
+        function handleEnd() {
+            isSlicing = false;
+            sliceTrail = [];
+        }
+
+        canvas.addEventListener('mousemove', handleMove);
+        canvas.addEventListener('mousedown', handleStart);
+        canvas.addEventListener('mouseup', handleEnd);
+        canvas.addEventListener('touchmove', handleMove);
+        canvas.addEventListener('touchstart', handleStart);
+        canvas.addEventListener('touchend', handleEnd);
+
+        // Restart button
+        document.getElementById('restartBtn').addEventListener('click', resetGame);
+
+        // Game loop
+        function gameLoop() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            if (gameOver) {
+                requestAnimationFrame(gameLoop);
+                return;
+            }
+            
+            // Draw slice trail
+            if (sliceTrail.length > 1) {
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
+                ctx.lineWidth = 3;
+                ctx.lineCap = 'round';
+                ctx.beginPath();
+                ctx.moveTo(sliceTrail[0].x, sliceTrail[0].y);
+                for (let i = 1; i < sliceTrail.length; i++) {
+                    ctx.lineTo(sliceTrail[i].x, sliceTrail[i].y);
+                }
+                ctx.stroke();
+            }
+            
+            sliceTrail = sliceTrail.filter(t => {
+                t.life--;
+                return t.life > 0;
+            });
+            
+            // Update fruits
+            fruits = fruits.filter(fruit => {
+                if (fruit.sliced) return false;
+                
+                fruit.velocityY += 0.2;
+                fruit.x += fruit.velocityX;
+                fruit.y += fruit.velocityY;
+                fruit.rotation += fruit.rotationSpeed;
+                
+                if (fruit.y < 100 && !fruit.reachedTop) {
+                    fruit.reachedTop = true;
+                }
+                
+                if (isSlicing && checkSlice(fruit)) {
+                    fruit.sliced = true;
+                    createParticles(fruit);
+                    
+                    if (fruit.type.emoji === '💣') {
+                        lives--;
+                        combo = 0;
+                        if (lives <= 0) {
+                            showGameOver();
+                        }
+                        updateUI();
+                    } else {
+                        handleCombo();
+                    }
+                    return false;
+                }
+                
+                if (fruit.reachedTop && fruit.y > canvas.height + 100) {
+                    if (fruit.type.emoji !== '💣') {
+                        lives--;
+                        if (lives <= 0) {
+                            showGameOver();
+                        }
+                        updateUI();
+                    }
+                    return false;
+                }
+                
+                ctx.save();
+                ctx.translate(fruit.x, fruit.y);
+                ctx.rotate(fruit.rotation);
+                ctx.font = `${fruit.size}px Arial`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(fruit.type.emoji, 0, 0);
+                ctx.restore();
+                
+                return true;
+            });
+            
+            // Update particles
+            particles = particles.filter(p => {
+                p.velocityY += 0.3;
+                p.x += p.velocityX;
+                p.y += p.velocityY;
+                p.life--;
+                
+                ctx.fillStyle = p.color;
+                ctx.globalAlpha = p.life / 60;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.globalAlpha = 1;
+                
+                return p.life > 0;
+            });
+            
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Start game
+        updateUI();
+        gameLoop();
+    </script>
+</body>
+</html>
